@@ -50,3 +50,7 @@ Not tested: the live webcam attendance cell, since there is no camera there.
 ## Author
 
 ZeroMaster9
+
+## License
+
+MIT. See `LICENSE`.
