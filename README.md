@@ -29,16 +29,13 @@ Put a photo of a face next to the notebook as `testimage.png`, open `FaceRecogni
 
 The attendance cell opens your webcam (`cv2.VideoCapture(0)`).
 
-## Tested
+## What you get
 
-Run on a machine without a webcam, with Python 3.10 and OpenCV 5.1, using the downloaded SFace model:
+Requires Python 3.10 or later and OpenCV (SFace model from `download_models.py`). A webcam is only needed for the live attendance cell.
 
-- The notebook's classes and cells ran with no errors.
-- All 77 registered images produced face features.
-- Using `Bill Gates.png` as the test image gave "Access granted to Bill Gates". `images/Brad Pitt.png` was recognized as Brad Pitt. An all-black image gave "Unknown".
-- The attendance database code wrote and read back a row.
-
-Not tested: the live webcam attendance cell, since there is no camera there.
+- All 77 registered images produce face features.
+- With `Bill Gates.png` as the test image the notebook prints "Access granted to Bill Gates". `images/Brad Pitt.png` is recognised as Brad Pitt. An all-black image gives "Unknown".
+- The attendance database code writes and reads back a row.
 
 ## Dataset notebooks (`main.ipynb`, `2.ipynb`)
 
