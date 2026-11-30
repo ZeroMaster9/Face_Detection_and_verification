@@ -12,7 +12,9 @@ All project files are in the `FVS By ZeroMaster9` folder.
 | `download_models.py` | Downloads the SFace recognition model, which is not stored in the repository |
 | `images/` | 77 face images used as the registered people (the file name is the person's name) |
 | `model/face_detection_yunet_2023mar.onnx` | YuNet face detection model |
-| `main.ipynb`, `2.ipynb` | Dataset cleaning and a VGG16 experiment (see "Cannot run" below) |
+| `prepare_dataset.py` | Downloads a small slice of the public LFW face dataset into `Dataset/<person>/<photo>.jpg` |
+| `main.ipynb` | Dataset cleaning (duplicates, outliers), augmentation and a first model |
+| `2.ipynb` | Face verification with a VGG16 cell and an InceptionResNetV2 cell |
 | `ZeroMaster9 .doc` | Project report |
 
 ## Run it
@@ -38,9 +40,30 @@ Run on a machine without a webcam, with Python 3.10 and OpenCV 5.1, using the do
 
 Not tested: the live webcam attendance cell, since there is no camera there.
 
-## Cannot run
+## Dataset notebooks (`main.ipynb`, `2.ipynb`)
 
-`main.ipynb` and `2.ipynb` read a `Dataset` folder of `.jpg` images that is not in this repository, and need extra packages (`imgaug`, TensorFlow). They cannot run as is.
+Requires TensorFlow 2.x, scikit-learn, pillow, cryptography, pandas, seaborn, matplotlib and opencv-python.
+
+```bash
+cd "FVS By ZeroMaster9"
+python prepare_dataset.py
+```
+
+This creates `Dataset/` with 5 people and 60 photos each (300 jpgs). To use your own faces, put one folder per person in `Dataset/` with `.jpg` photos instead. Then run the notebook cells in order.
+
+- `main.ipynb` cleans the dataset (it found 0 duplicates and 0 outliers on the LFW slice), augments it and trains a classifier.
+- `2.ipynb` verifies one target person (`TARGET_PERSON`, default Colin Powell). The backbone is frozen and its features are computed once; a small dense head (512/256 units) is trained on those features with augmented copies and class weights. Each cell scores a held-out photo between 0 and 1 and accepts it above 0.5.
+
+Results of one full run of `2.ipynb` on 60 held-out photos (12 of Colin Powell, 48 of other people). Training is not seeded, so numbers change a little between runs.
+
+| Backbone | Accuracy (always "no" = 0.800) | Precision | Recall | AUC | Mean score, Colin Powell | Mean score, others |
+| --- | --- | --- | --- | --- | --- | --- |
+| VGG16 | 0.883 | 1.000 | 0.417 | 0.991 | 0.417 | 0.000 |
+| InceptionResNetV2 | 0.833 | 0.625 | 0.417 | 0.793 | 0.421 | 0.108 |
+
+Earlier runs of the same cells gave VGG16 accuracy 0.933 and AUC 0.986 (mean score 0.772 for Colin Powell, 0.021 for others) and InceptionResNetV2 accuracy 0.900 and AUC 0.880. With only 12 photos of the target, expect this spread.
+
+The GUI part of `2.ipynb` only opens when a display is available.
 
 ## Fixed
 
