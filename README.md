@@ -4,7 +4,7 @@ A graduation project: a face verification system in Python that detects a face w
 
 ## Files
 
-All project files are in the `FVS By Ahmed Ramie` folder.
+All project files are in the `face-verification` folder.
 
 | Path | What it is |
 | --- | --- |
@@ -15,13 +15,12 @@ All project files are in the `FVS By Ahmed Ramie` folder.
 | `prepare_dataset.py` | Downloads a small slice of the public LFW face dataset into `Dataset/<person>/<photo>.jpg` |
 | `main.ipynb` | Dataset cleaning (duplicates, outliers), augmentation and a first model |
 | `2.ipynb` | Face verification with a VGG16 cell and an InceptionResNetV2 cell |
-| `Ahmed 217380.doc` | Project report |
 
 ## Run it
 
 ```bash
 pip install opencv-python numpy pandas matplotlib
-cd "FVS By Ahmed Ramie"
+cd "face-verification"
 python download_models.py
 ```
 
@@ -42,7 +41,7 @@ Requires Python 3.10 or later and OpenCV (SFace model from `download_models.py`)
 Requires TensorFlow 2.x, scikit-learn, pillow, cryptography, pandas, seaborn, matplotlib and opencv-python.
 
 ```bash
-cd "FVS By Ahmed Ramie"
+cd "face-verification"
 python prepare_dataset.py
 ```
 
@@ -62,14 +61,10 @@ Earlier runs of the same cells gave VGG16 accuracy 0.933 and AUC 0.986 (mean sco
 
 The GUI part of `2.ipynb` only opens when a display is available.
 
-## Fixed
+## Notes on the code
 
 - The recognition model file `model/face_recognizer_fast.onnx` was missing, so the notebook stopped at the first cell that creates the recognizer. `download_models.py` fetches it.
 - A missing `testimage.png` made every check end in "Access denied" without saying why. The notebook now stops with a clear message.
-
-## Author
-
-Ahmed Ramie
 
 ## License
 
