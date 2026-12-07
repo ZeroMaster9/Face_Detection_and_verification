@@ -1,0 +1,9 @@
+Dataset/
+AugmentedDataset/
+dataset_cleaned.csv
+balanced_augmented_dataset.csv
+fvs.log
+*.keras
+*.h5
+system/
+model/face_recognizer_fast.onnx
