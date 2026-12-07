@@ -1,8 +1,11 @@
-"""Face match demo: upload a photo and see the closest face in the registered set.
+"""Face attendance demo: enrol a face, then mark attendance from a camera frame.
 
-Same models as FaceRecognition.ipynb: YuNet finds the face, SFace turns it into an
-embedding, and the embedding is compared with the 77 registered faces in
-face-verification/images. OpenCV only, no TensorFlow.
+A small demo of the pipeline behind the project: YuNet finds faces, SFace turns each
+face into an embedding, and a face that matches an enrolled person is written to
+today's attendance list with a timestamp.
+
+Everything lives in this browser session. Nothing is written to disk and no
+biometric data is stored anywhere.
 
 Run locally:
 
@@ -10,7 +13,9 @@ Run locally:
     streamlit run app.py
 """
 
+from datetime import datetime
 from pathlib import Path
+import hashlib
 import urllib.request
 
 import cv2
@@ -27,12 +32,20 @@ RECOGNIZER_URL = (
     "face_recognition_sface/face_recognition_sface_2021dec.onnx"
 )
 
-# OpenCV's recommended cosine threshold for SFace. A similarity below this is
-# treated as Unknown rather than as the closest person.
+# OpenCV's recommended cosine threshold for SFace. Below this a face is Unknown.
 SIMILARITY_THRESHOLD = 0.363
-# YuNet score threshold. Lower than the notebook's 0.87 so phone photos still work.
 DETECTION_THRESHOLD = 0.7
-MAX_SIDE = 1000  # images larger than this are scaled down before detection
+MAX_SIDE = 1000
+
+# A few faces from the repository so the demo has a roster on first open.
+SAMPLE_ROSTER = [
+    "Bill Gates",
+    "Brad Pitt",
+    "Emma Thompson",
+    "Tom Cruise",
+    "Natalie Portman",
+    "Roger Federer",
+]
 
 
 def ensure_recognizer_model() -> None:
@@ -44,7 +57,6 @@ def ensure_recognizer_model() -> None:
 
 
 def to_bgr(image: np.ndarray) -> np.ndarray:
-    """Make sure the image has three colour channels."""
     if image.ndim == 2:
         return cv2.cvtColor(image, cv2.COLOR_GRAY2BGR)
     if image.shape[2] == 4:
@@ -53,7 +65,6 @@ def to_bgr(image: np.ndarray) -> np.ndarray:
 
 
 def shrink(image: np.ndarray) -> np.ndarray:
-    """Scale big photos down so detection stays fast."""
     height, width = image.shape[:2]
     if max(height, width) <= MAX_SIDE:
         return image
@@ -61,15 +72,17 @@ def shrink(image: np.ndarray) -> np.ndarray:
     return cv2.resize(image, (0, 0), fx=scale, fy=scale)
 
 
-def decode_upload(data: bytes) -> np.ndarray | None:
-    """Turn uploaded bytes into a BGR image, or None if it is not an image."""
+def decode_bytes(data: bytes) -> np.ndarray | None:
     buffer = np.frombuffer(data, dtype=np.uint8)
-    image = cv2.imdecode(buffer, cv2.IMREAD_COLOR)
-    return image
+    return cv2.imdecode(buffer, cv2.IMREAD_COLOR)
+
+
+def prepare(image: np.ndarray) -> np.ndarray:
+    """Colour channels sorted out and the image scaled down."""
+    return shrink(to_bgr(image))
 
 
 def detect_faces(detector, image: np.ndarray) -> np.ndarray:
-    """Return the faces YuNet found, as an array of rows."""
     height, width = image.shape[:2]
     detector.setInputSize((width, height))
     _, faces = detector.detect(image)
@@ -79,29 +92,29 @@ def detect_faces(detector, image: np.ndarray) -> np.ndarray:
 
 
 def face_embedding(recognizer, image: np.ndarray, face) -> np.ndarray:
-    """Align the face and return its 128-number embedding."""
     aligned = recognizer.alignCrop(image, face)
-    feature = recognizer.feature(aligned)
-    return feature.flatten()
+    return recognizer.feature(aligned).flatten()
 
 
 def largest_face(faces: np.ndarray):
-    """Pick the biggest face in the photo."""
     areas = faces[:, 2] * faces[:, 3]
     return faces[int(np.argmax(areas))]
 
 
-def registered_face_paths() -> list[Path]:
-    """The registered images, one per person.
-
-    images/ZeroMaster9.png is a byte-identical copy of images/Bill Gates.png, so it
-    is skipped and the set stays at 77 distinct faces.
-    """
-    return [
-        path
-        for path in sorted(IMAGES_DIR.glob("*.png"))
-        if path.name != "ZeroMaster9.png"
-    ]
+def match_embedding(embedding: np.ndarray, roster: dict[str, np.ndarray]):
+    """Best match in the roster, or (None, score) when nothing clears the threshold."""
+    if not roster:
+        return None, 0.0
+    query = embedding / (np.linalg.norm(embedding) + 1e-10)
+    names = list(roster)
+    library = np.vstack([roster[n] for n in names])
+    library = library / (np.linalg.norm(library, axis=1, keepdims=True) + 1e-10)
+    scores = library @ query
+    best = int(np.argmax(scores))
+    score = float(scores[best])
+    if score < SIMILARITY_THRESHOLD:
+        return None, score
+    return names[best], score
 
 
 @st.cache_resource(show_spinner=False)
@@ -115,127 +128,206 @@ def load_models():
 
 
 @st.cache_resource(show_spinner=False)
-def load_registered_faces():
-    """Compute the embeddings of the registered faces once per server process."""
+def sample_embeddings(names: tuple[str, ...]):
+    """Embeddings of the sample faces, computed once per server process."""
     detector, recognizer = load_models()
-    names: list[str] = []
-    embeddings: list[np.ndarray] = []
-    skipped: list[str] = []
-    for path in registered_face_paths():
+    out: dict[str, np.ndarray] = {}
+    for name in names:
+        path = IMAGES_DIR / f"{name}.png"
         image = cv2.imread(str(path))
         if image is None:
-            skipped.append(path.name)
             continue
-        image = shrink(to_bgr(image))
+        image = prepare(image)
         faces = detect_faces(detector, image)
         if len(faces) == 0:
-            skipped.append(path.name)
             continue
-        names.append(path.stem)
-        embeddings.append(face_embedding(recognizer, image, largest_face(faces)))
-    matrix = np.vstack(embeddings) if embeddings else np.empty((0, 128), dtype=np.float32)
-    return names, matrix, skipped
+        out[name] = face_embedding(recognizer, image, largest_face(faces))
+    return out
 
 
-def match_face(embedding: np.ndarray, names: list[str], matrix: np.ndarray):
-    """Compare one embedding with every registered face, best first."""
-    if len(names) == 0:
-        return []
-    # SFace embeddings are not unit length, so normalise before the dot product.
-    query = embedding / (np.linalg.norm(embedding) + 1e-10)
-    library = matrix / (np.linalg.norm(matrix, axis=1, keepdims=True) + 1e-10)
-    similarities = library @ query
-    order = np.argsort(-similarities)
-    return [(names[i], float(similarities[i])) for i in order]
+def init_session() -> None:
+    if "roster" not in st.session_state:
+        st.session_state.roster = dict(sample_embeddings(tuple(SAMPLE_ROSTER)))
+    if "attendance" not in st.session_state:
+        st.session_state.attendance = {}
+    if "last_frame" not in st.session_state:
+        st.session_state.last_frame = None
 
 
-def draw_box(image: np.ndarray, face) -> np.ndarray:
-    """Draw the detected face box on a copy of the image."""
+def reset_roster() -> None:
+    st.session_state.roster = dict(sample_embeddings(tuple(SAMPLE_ROSTER)))
+    st.session_state.attendance = {}
+    st.session_state.last_frame = None
+
+
+def enrol(name: str, image: np.ndarray) -> str:
+    """Add one person to the roster. Returns a message for the page."""
+    detector, recognizer = load_models()
+    image = prepare(image)
+    faces = detect_faces(detector, image)
+    if len(faces) == 0:
+        return "No face found in that photo. Use a clear, front-facing photo."
+    embedding = face_embedding(recognizer, image, largest_face(faces))
+    st.session_state.roster[name] = embedding
+    return f"{name} is enrolled."
+
+
+def process_frame(image: np.ndarray):
+    """Detect and match every face in the frame, and log the ones that are enrolled."""
+    detector, recognizer = load_models()
+    image = prepare(image)
+    faces = detect_faces(detector, image)
+    if len(faces) == 0:
+        return image, [], 0
+
+    results = []
+    for face in faces:
+        embedding = face_embedding(recognizer, image, face)
+        name, score = match_embedding(embedding, st.session_state.roster)
+        results.append({"name": name, "score": score, "box": [int(v) for v in face[:4]]})
+        if name is not None and name not in st.session_state.attendance:
+            st.session_state.attendance[name] = datetime.now()
+    return image, results, len(faces)
+
+
+def draw_results(image: np.ndarray, results: list[dict]) -> np.ndarray:
     output = image.copy()
-    x, y, w, h = [int(v) for v in face[:4]]
-    cv2.rectangle(output, (x, y), (x + w, y + h), (0, 200, 0), 3)
+    for item in results:
+        x, y, w, h = item["box"]
+        known = item["name"] is not None
+        colour = (0, 170, 0) if known else (0, 0, 200)
+        cv2.rectangle(output, (x, y), (x + w, y + h), colour, 3)
+        label = f"{item['name']} {item['score']:.2f}" if known else "Unknown"
+        font, scale, thickness = cv2.FONT_HERSHEY_SIMPLEX, 0.6, 2
+        (text_w, text_h), _ = cv2.getTextSize(label, font, scale, thickness)
+        top = y - text_h - 10 if y - text_h - 10 > 0 else min(y + h + 4, output.shape[0] - text_h - 8)
+        cv2.rectangle(output, (x, top), (x + text_w + 8, top + text_h + 8), colour, -1)
+        cv2.putText(output, label, (x + 4, top + text_h + 2), font, scale, (255, 255, 255), thickness)
     return cv2.cvtColor(output, cv2.COLOR_BGR2RGB)
 
 
+def frame_from_input(uploaded, camera):
+    """Turn whichever input the user gave us into an image, and say which one it was."""
+    if camera is not None:
+        data = camera.getvalue()
+        return decode_bytes(data), "camera"
+    if uploaded is not None:
+        return decode_bytes(uploaded.getvalue()), "upload"
+    return None, None
+
+
 def main() -> None:
-    st.set_page_config(page_title="Face match demo", page_icon="🙂")
-    st.title("Face match demo")
+    st.set_page_config(page_title="Face attendance demo", page_icon="🪪", layout="wide")
+    init_session()
+
+    st.title("Face attendance demo")
     st.write(
-        "Upload a photo. YuNet finds the face, SFace turns it into a set of numbers, "
-        "and those numbers are compared with the 77 registered faces in "
-        "`face-verification/images`. The page shows the closest registered face and "
-        "how close it is."
+        "Enrol a face, then mark attendance from a camera frame. YuNet finds the faces, "
+        "SFace compares each one with the people enrolled below, and a match is written "
+        "to today's list with the time. Faces that are not enrolled are reported as Unknown."
     )
-    st.caption(
-        "A close match is not proof of identity. The distance is 1 minus the cosine "
-        f"similarity between the two faces; above {1 - SIMILARITY_THRESHOLD:.3f} the "
-        "face is reported as Unknown."
+    st.warning(
+        "This is a demo of the pipeline, not a production attendance system. The roster "
+        "and the attendance list live in this browser session only: nothing is written to "
+        "a database and no biometric data is stored on the server. A real deployment needs "
+        "consent, encryption at rest, an audit trail and a human fallback."
     )
 
-    with st.spinner("Loading models and computing the 77 registered faces..."):
-        detector, recognizer = load_models()
-        names, matrix, skipped = load_registered_faces()
-    if skipped:
-        st.caption("Skipped, no face found: " + ", ".join(skipped))
+    with st.sidebar:
+        st.header("Session")
+        st.caption(f"{len(st.session_state.roster)} people enrolled, "
+                   f"{len(st.session_state.attendance)} marked present today.")
+        if st.button("Clear attendance"):
+            st.session_state.attendance = {}
+            st.session_state.last_frame = None
+            st.rerun()
+        if st.button("Reset roster to the sample faces"):
+            reset_roster()
+            st.rerun()
 
-    uploaded = st.file_uploader("Photo", type=["jpg", "jpeg", "png", "webp", "bmp"])
-    if uploaded is None:
-        st.info(f"{len(names)} registered faces are ready. Upload a photo to compare.")
-        return
+    left, right = st.columns(2)
 
-    image = decode_upload(uploaded.getvalue())
-    if image is None:
-        st.error("That file is not an image this page can read.")
-        return
+    with left:
+        st.subheader("1. Enrol a face")
+        st.caption("Name and one photo. The photo is turned into an embedding for this session.")
+        name = st.text_input("Name", key="enrol_name")
+        enrol_tab_camera, enrol_tab_upload = st.tabs(["Camera", "Upload a photo"])
+        with enrol_tab_camera:
+            enrol_camera = st.camera_input("Take a photo", key="enrol_camera")
+        with enrol_tab_upload:
+            enrol_upload = st.file_uploader(
+                "Photo", type=["jpg", "jpeg", "png", "webp", "bmp"], key="enrol_file"
+            )
+        if st.button("Enrol", type="primary"):
+            image, _ = frame_from_input(enrol_upload, enrol_camera)
+            if not name.strip():
+                st.error("Give the person a name first.")
+            elif image is None:
+                st.error("Add a photo or take one with the camera.")
+            else:
+                st.success(enrol(name.strip(), image))
+                st.rerun()
 
-    image = shrink(to_bgr(image))
-    faces = detect_faces(detector, image)
-    if len(faces) == 0:
-        st.warning(
-            "No face found in this photo. Use a photo where the face is large, "
-            "front-facing and not too dark."
-        )
-        return
+        st.write("**Enrolled now**")
+        st.caption(", ".join(sorted(st.session_state.roster)) or "Nobody yet.")
 
-    face = largest_face(faces)
-    if len(faces) > 1:
-        st.caption(f"{len(faces)} faces in the photo, using the largest one.")
+    with right:
+        st.subheader("2. Mark attendance")
+        st.caption("Capture a frame from the camera, or upload one. Every enrolled face in "
+                   "the frame is logged once.")
+        mark_tab_camera, mark_tab_upload = st.tabs(["Camera", "Upload a frame"])
+        with mark_tab_camera:
+            mark_camera = st.camera_input("Take a photo", key="mark_camera")
+        with mark_tab_upload:
+            mark_upload = st.file_uploader(
+                "Frame", type=["jpg", "jpeg", "png", "webp", "bmp"], key="mark_file"
+            )
+        image, source = frame_from_input(mark_upload, mark_camera)
 
-    st.image(draw_box(image, face), caption="Detected face", width=340)
+        if image is not None:
+            digest = hashlib.sha256(image.tobytes()).hexdigest()
+            if digest != st.session_state.last_frame:
+                st.session_state.last_frame = digest
+                prepared, results, face_count = process_frame(image)
+                st.session_state["last_results"] = (prepared, results, face_count)
+            if "last_results" in st.session_state:
+                prepared, results, face_count = st.session_state["last_results"]
+                if face_count == 0:
+                    st.warning("No face in this frame. Move closer and face the camera.")
+                else:
+                    st.image(draw_results(prepared, results), caption=f"{face_count} face(s) in the frame", width=380)
+                    for item in results:
+                        if item["name"] is None:
+                            st.error(f"Unknown face (best similarity {item['score']:.3f}). Not logged.")
+                        else:
+                            st.success(f"{item['name']} marked present (similarity {item['score']:.3f}).")
 
-    results = match_face(face_embedding(recognizer, image, face), names, matrix)
-    if not results:
-        st.error("No registered faces to compare against.")
-        return
+    st.divider()
+    st.subheader("3. Today")
+    today = datetime.now().strftime("%Y-%m-%d")
+    attendance = st.session_state.attendance
+    roster_names = sorted(st.session_state.roster)
 
-    best_name, best_similarity = results[0]
-    distance = 1 - best_similarity
-    is_match = best_similarity >= SIMILARITY_THRESHOLD
-
-    st.subheader(f"Closest of the {len(names)} registered faces")
-    name_col, distance_col, similarity_col = st.columns(3)
-    name_col.metric("Closest face", best_name)
-    distance_col.metric("Distance", f"{distance:.3f}")
-    similarity_col.metric("Similarity", f"{best_similarity:.3f}")
-    if is_match:
-        st.success(
-            f"{best_name} is the closest registered face. A close score is a similarity, "
-            "not a confirmation of identity."
-        )
-    else:
-        st.error("Unknown. No registered face is close enough to this one.")
-
-    st.write("Closest five:")
-    st.table(
-        [
-            {
-                "Registered face": name,
-                "Distance": f"{1 - similarity:.3f}",
-                "Similarity": f"{similarity:.3f}",
-            }
-            for name, similarity in results[:5]
+    if attendance:
+        rows = [
+            {"Name": person, "Status": "Present", "Time": when.strftime("%H:%M:%S")}
+            for person, when in sorted(attendance.items(), key=lambda kv: kv[1])
         ]
-    )
+        st.dataframe(rows, width="stretch", hide_index=True)
+    else:
+        st.info("Nobody marked present yet today.")
+
+    present = set(attendance)
+    missing = [n for n in roster_names if n not in present]
+    col_a, col_b, col_c = st.columns(3)
+    col_a.metric("Enrolled", len(roster_names))
+    col_b.metric("Present today", len(present))
+    col_c.metric("Missing", len(missing))
+    if missing:
+        st.write("**Not marked yet:** " + ", ".join(missing))
+    elif roster_names:
+        st.write("**Everyone enrolled is marked present.**")
+    st.caption(f"Date {today}. Attendance is not saved anywhere; it is gone when the session ends.")
 
 
 if __name__ == "__main__":
