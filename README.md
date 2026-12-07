@@ -2,6 +2,8 @@
 
 A graduation project: a face verification system in Python that detects a face with OpenCV (YuNet), recognizes the person (SFace) and uses that to authenticate a user or approve a payment. An attendance mode logs recognized people in an SQLite database.
 
+**Live demo:** [facedetectionandverification.streamlit.app](https://facedetectionandverification-4uidejer9ymba5jqvkszhr.streamlit.app/). Upload a photo and see the closest of the 77 registered faces.
+
 ## Files
 
 All project files are in the `face-verification` folder.
@@ -42,6 +44,8 @@ streamlit run app.py
 ```
 
 The first run downloads the SFace model (about 37 MB) into `face-verification/model/`, because that file is not stored in the repository. The models load and the 77 faces are measured once per server process, which takes about two seconds; after that a photo is answered in about 0.01 seconds.
+
+It is already running at [facedetectionandverification.streamlit.app](https://facedetectionandverification-4uidejer9ymba5jqvkszhr.streamlit.app/).
 
 To deploy it on Streamlit Community Cloud: create an app from this repository, set `app.py` as the entry point, and use the default Python version. No secrets or extra settings are needed.
 
