@@ -13,6 +13,8 @@ All project files are in the `face-verification` folder.
 | `images/` | 77 face images used as the registered people (the file name is the person's name) |
 | `model/face_detection_yunet_2023mar.onnx` | YuNet face detection model |
 | `prepare_dataset.py` | Downloads a small slice of the public LFW face dataset into `Dataset/<person>/<photo>.jpg` |
+| `app.py` | Streamlit page: upload a photo and see the closest registered face, with its distance |
+| `requirements.txt` | The three packages `app.py` needs |
 | `main.ipynb` | Dataset cleaning (duplicates, outliers), augmentation and a first model |
 | `2.ipynb` | Face verification with a VGG16 cell and an InceptionResNetV2 cell |
 
@@ -29,6 +31,21 @@ python download_models.py
 Put a photo of a face next to the notebook as `testimage.png`, open `FaceRecognition.ipynb` from that folder and run the cells in order. Do not run the "Number of Images per Person" cell on images you want to keep: it deletes files whose names end in a number (duplicates of the same person).
 
 The attendance cell opens your webcam (`cv2.VideoCapture(0)`).
+
+## Demo app (Streamlit)
+
+`app.py` at the repository root is a small web page: upload a photo, YuNet finds the face, SFace turns it into numbers, and the numbers are compared with the 77 registered faces in `face-verification/images`. The page shows the closest registered face and the distance to it (1 minus the cosine similarity). Above a distance of 0.637, which is a similarity of 0.363, it reports Unknown instead.
+
+```bash
+pip install -r requirements.txt
+streamlit run app.py
+```
+
+The first run downloads the SFace model (about 37 MB) into `face-verification/model/`, because that file is not stored in the repository. The models load and the 77 faces are measured once per server process, which takes about two seconds; after that a photo is answered in about 0.01 seconds.
+
+To deploy it on Streamlit Community Cloud: create an app from this repository, set `app.py` as the entry point, and use the default Python version. No secrets or extra settings are needed.
+
+`images/ZeroMaster9.png` is a byte-identical copy of `images/Bill Gates.png`, so the app skips it and compares against 77 distinct faces.
 
 ## What you get
 
