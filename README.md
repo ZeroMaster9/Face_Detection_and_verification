@@ -24,6 +24,8 @@ cd "face-verification"
 python download_models.py
 ```
 
+`images/ZeroMaster9.png` is a copy of one of the sample faces, used as the demo identity for the authentication cells. It is not a photo of the account owner.
+
 Put a photo of a face next to the notebook as `testimage.png`, open `FaceRecognition.ipynb` from that folder and run the cells in order. Do not run the "Number of Images per Person" cell on images you want to keep: it deletes files whose names end in a number (duplicates of the same person).
 
 The attendance cell opens your webcam (`cv2.VideoCapture(0)`).
