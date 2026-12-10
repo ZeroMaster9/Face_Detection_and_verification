@@ -2,7 +2,7 @@
 
 A face recognition system for attendance. A camera frame goes in, faces are detected with OpenCV (YuNet), each face is compared with the people enrolled in the system (SFace), and a match is recorded as present with the time. It is meant as a replacement for fingerprint attendance in a company or a university: nothing to touch, nothing to lose, and a person can be recognised from a few metres away.
 
-**Live demo:** [facedetectionandverification-4uidejer9ymba5jqvkszhr.streamlit.app](https://facedetectionandverification-4uidejer9ymba5jqvkszhr.streamlit.app/). Enrol a face, capture a frame, and watch the attendance list fill up.
+**Live demo:** [Check the link here 🔗](https://facedetectionandverification-4uidejer9ymba5jqvkszhr.streamlit.app/). Enrol a face, capture a frame, and watch the attendance list fill up.
 
 ## What it does
 
